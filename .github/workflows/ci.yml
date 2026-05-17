@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: import + smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile-check
+        run: python -m compileall -q app
+
+      - name: Boot the app, ping /api/health, shut down
+        # No external services are required: PromptForge ships with a fully
+        # deterministic mock LLM runner, so a 1-second smoke is meaningful.
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8015 &
+          SERVER_PID=$!
+          sleep 2
+          curl -fsS http://127.0.0.1:8015/api/health | tee /tmp/health.json
+          grep -q '"status":"ok"' /tmp/health.json
+          kill $SERVER_PID
